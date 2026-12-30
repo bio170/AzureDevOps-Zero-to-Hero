@@ -1,33 +1,82 @@
-trigger: 
+yaml
+trigger:
 - main
 
 stages:
-- stage: Build
+
+# ASP.NET Build and Test
+- stage: ASPNET_Build
+  displayName: 'ASP.NET Build and Test'
+  jobs:
+  - job: ASPNET_Build
+    pool:
+      vmImage: 'windows-latest'
+
+    variables:
+      solution: '**/*.sln'
+      buildPlatform: 'Any CPU'
+      buildConfiguration: 'Release'
+
+    steps:
+    - task: NuGetToolInstaller@1
+
+    - task: NuGetCommand@2
+      inputs:
+        restoreSolution: '$(solution)'
+
+    - task: VSBuild@1
+      inputs:
+        solution: '$(solution)'
+        msbuildArgs: '/p:DeployOnBuild=true /p:WebPublishMethod=Package /p:PackageAsSingleFile=true /p:SkipInvalidConfigurations=true /p:PackageLocation="$(build.artifactStagingDirectory)"'
+        platform: '$(buildPlatform)'
+        configuration: '$(buildConfiguration)'
+
+    - task: VSTest@2
+      inputs:
+        platform: '$(buildPlatform)'
+        configuration: '$(buildConfiguration)'
+
+    - task: PublishBuildArtifacts@1
+      inputs:
+        PathtoPublish: '$(build.artifactStagingDirectory)'
+        ArtifactName: 'aspnet-drop'
+        publishLocation: 'Container'
+
+
+# Node.js Build
+- stage: Node_Build
+  displayName: 'Node.js Build'
   jobs:
   - job: Build
     pool:
       vmImage: 'ubuntu-latest'
+
     steps:
     - task: Npm@1
       inputs:
         command: 'install'
+
     - task: Npm@1
       inputs:
         command: 'custom'
         customCommand: 'run build'
 
-    
     - task: PublishBuildArtifacts@1
       inputs:
         PathtoPublish: 'build'
         ArtifactName: 'drop'
         publishLocation: 'Container'
 
-- stage: Deploy 
+
+# Node.js Deployment
+- stage: Deploy
+  displayName: 'Deploy to Azure'
+  dependsOn: Node_Build
   jobs:
   - job: Deploy
     pool:
       vmImage: 'ubuntu-latest'
+
     steps:
     - task: DownloadBuildArtifacts@1
       inputs:
@@ -35,6 +84,7 @@ stages:
         downloadType: 'single'
         artifactName: 'drop'
         downloadPath: '$(System.ArtifactsDirectory)'
+
     - task: AzureRmWebAppDeployment@4
       inputs:
         ConnectionType: 'AzureRM'
